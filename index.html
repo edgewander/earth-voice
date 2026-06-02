@@ -1,0 +1,1230 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>地球之声 · Earth Voice — Climate Sonification</title>
+<meta name="description" content="让天气系统成为作曲家，让地球永远在演奏自己。实时气候数据声化艺术项目。">
+<meta name="keywords" content="climate sonification,data sonification,generative music,climate art,地球之声">
+<meta property="og:title" content="地球之声 · Earth Voice">
+<meta property="og:description" content="让天气系统成为作曲家，实时气候数据声化">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#060b14">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌍</text></svg>">
+<!-- Tone.js: primary cdnjs, fallback unpkg -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.js"></script>
+<script>if(typeof Tone==='undefined'){document.write('<script src="https://unpkg.com/tone@14.7.77/build/Tone.js"><\/script>')}</script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+SC:wght@300;400;700&display=swap');
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#060b14;--bg2:#0c1424;--card:rgba(10,20,40,0.85);
+  --border:rgba(0,180,160,0.15);--accent:#00c8a0;--accent2:#00a0ff;
+  --text:#d0e0f0;--dim:#5a7090;--warn:#ff4060;
+  font-family:'Noto Sans SC','Space Mono',sans-serif;
+}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text)}
+canvas{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0}
+#ui{position:fixed;inset:0;z-index:1;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center}
+#ui *{pointer-events:auto}
+
+/* ─── Center Info ─── */
+.center-info{text-align:center;pointer-events:none;margin-bottom:20px}
+.center-city{font-size:28px;font-weight:700;letter-spacing:2px;color:var(--accent)}
+.center-weather{font-size:13px;color:var(--dim);margin:6px 0;font-family:'Space Mono',monospace}
+.center-desc{font-size:11px;color:var(--dim);opacity:0.7}
+
+/* ─── Play Button ─── */
+.btn-play{
+  width:80px;height:80px;border-radius:50%;border:2px solid var(--accent);
+  background:rgba(0,200,160,0.08);color:var(--accent);font-size:28px;
+  cursor:pointer;transition:all 0.3s;display:flex;align-items:center;justify-content:center;
+  margin-bottom:24px;backdrop-filter:blur(8px);
+}
+.btn-play:hover{background:rgba(0,200,160,0.2);transform:scale(1.08)}
+.btn-play.active{background:rgba(0,200,160,0.25);border-color:var(--accent2);color:var(--accent2)}
+
+/* ─── City Selector ─── */
+.city-bar{
+  display:flex;gap:6px;flex-wrap:wrap;justify-content:center;
+  max-width:680px;margin-bottom:16px;
+}
+.city-chip{
+  padding:4px 10px;border-radius:12px;border:1px solid var(--border);
+  background:rgba(10,20,40,0.6);font-size:11px;cursor:pointer;
+  transition:all 0.2s;white-space:nowrap;backdrop-filter:blur(4px);
+}
+.city-chip:hover{border-color:var(--accent);background:rgba(0,200,160,0.1)}
+.city-chip.active{border-color:var(--accent);background:rgba(0,200,160,0.2);color:var(--accent)}
+.city-chip .temp{color:var(--dim);margin-left:4px;font-family:'Space Mono',monospace;font-size:10px}
+
+/* ─── Mapping Panel ─── */
+.mapping-panel{
+  position:fixed;right:16px;top:50%;transform:translateY(-50%);
+  width:200px;background:var(--card);border:1px solid var(--border);
+  border-radius:12px;padding:14px;backdrop-filter:blur(10px);
+  font-size:11px;max-height:70vh;overflow-y:auto;
+}
+.mapping-panel::-webkit-scrollbar{width:3px}
+.mapping-panel::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+.panel-title{font-size:12px;font-weight:700;color:var(--accent);margin-bottom:10px;letter-spacing:1px}
+.map-item{margin-bottom:8px}
+.map-label{display:flex;justify-content:space-between;align-items:center;margin-bottom:3px}
+.map-label span:first-child{color:var(--dim)}
+.map-label span:last-child{color:var(--text);font-family:'Space Mono',monospace;font-size:10px}
+.map-bar{height:3px;background:rgba(255,255,255,0.05);border-radius:2px;overflow:hidden}
+.map-bar-fill{height:100%;border-radius:2px;transition:width 1s ease;background:var(--accent)}
+.map-result{font-size:9px;color:var(--dim);opacity:0.6;margin-top:1px}
+
+/* ─── Status Bar ─── */
+.status-bar{
+  position:fixed;bottom:16px;left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:12px;padding:8px 16px;
+  background:var(--card);border:1px solid var(--border);border-radius:20px;
+  font-size:11px;backdrop-filter:blur(10px);
+}
+.status-dot{width:6px;height:6px;border-radius:50%;background:var(--dim)}
+.status-dot.active{background:var(--accent);box-shadow:0 0 6px var(--accent)}
+.volume-slider{
+  -webkit-appearance:none;width:80px;height:3px;border-radius:2px;
+  background:var(--border);outline:none;
+}
+.volume-slider::-webkit-slider-thumb{
+  -webkit-appearance:none;width:12px;height:12px;border-radius:50%;
+  background:var(--accent);cursor:pointer;
+}
+.btn-icon{
+  background:none;border:none;color:var(--dim);font-size:16px;cursor:pointer;
+  padding:4px;transition:color 0.2s;
+}
+.btn-icon:hover{color:var(--accent)}
+
+/* ─── Modal ─── */
+.modal-overlay{
+  position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:100;
+  display:none;align-items:center;justify-content:center;backdrop-filter:blur(4px);
+}
+.modal-overlay.show{display:flex}
+.modal{
+  background:var(--bg2);border:1px solid var(--border);border-radius:16px;
+  padding:24px;width:360px;max-width:90vw;
+}
+.modal h2{font-size:16px;color:var(--accent);margin-bottom:16px}
+.modal-actions{display:flex;gap:8px;margin-top:16px;justify-content:flex-end}
+.modal-btn{
+  padding:8px 16px;border-radius:8px;border:1px solid var(--border);
+  cursor:pointer;font-size:12px;transition:all 0.2s;
+}
+.modal-btn.primary{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+.modal-btn.primary:hover{opacity:0.85}
+.modal-btn.secondary{background:transparent;color:var(--text)}
+.modal-btn.secondary:hover{background:rgba(255,255,255,0.05)}
+
+/* ─── Toast ─── */
+.toast{
+  position:fixed;top:20px;left:50%;transform:translateX(-50%);
+  padding:10px 20px;background:var(--card);border:1px solid var(--accent);
+  border-radius:10px;font-size:12px;color:var(--accent);z-index:200;
+  backdrop-filter:blur(10px);opacity:0;transition:opacity 0.4s;pointer-events:none;
+}
+.toast.show{opacity:1}
+
+/* ─── Responsive ─── */
+@media(max-width:768px){
+  .mapping-panel{right:8px;width:160px;padding:10px;font-size:10px}
+  .center-city{font-size:20px}
+  .city-bar{max-width:95vw}
+}
+@media(max-width:480px){
+  .mapping-panel{display:none}
+}
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+
+<div id="ui">
+  <div class="center-info">
+    <div class="center-city" id="centerCity">Earth Voice</div>
+    <div class="center-weather" id="centerWeather">地球之声 · 气候声化</div>
+    <div class="center-desc" id="centerDesc">PRESS PLAY TO LISTEN</div>
+  </div>
+  <button class="btn-play" id="btnPlay">▶</button>
+  <div class="city-bar" id="cityBar"></div>
+</div>
+
+<div class="mapping-panel" id="mappingPanel">
+  <div class="panel-title">映射 · Mapping</div>
+  <div id="mapItems"></div>
+</div>
+
+<div class="status-bar">
+  <span class="status-dot" id="statusDot"></span>
+  <span id="statusLabel" style="color:var(--dim)">IDLE</span>
+  <input type="range" class="volume-slider" id="volumeSlider" min="0" max="100" value="70">
+  <button class="btn-icon" id="btnSettings" title="设置">⚙</button>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <h2>⚙ 设置 · Settings</h2>
+    <div style="padding:8px 0;font-size:13px;line-height:1.8;">
+      <p><strong>📡 数据来源：Open-Meteo（免费开源）</strong></p>
+      <p style="color:var(--dim);font-size:11px;">无需 API Key，默认使用全球实时气象数据</p>
+      <hr style="border:none;border-top:1px solid var(--border);margin:10px 0">
+      <p><strong>🔄 更新间隔</strong></p>
+      <select id="selectInterval" style="width:100%;padding:6px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:12px">
+        <option value="60">1 分钟</option>
+        <option value="120" selected>2 分钟（推荐）</option>
+        <option value="300">5 分钟</option>
+      </select>
+      <hr style="border:none;border-top:1px solid var(--border);margin:10px 0">
+      <p><strong>🧪 CO₂ 浓度（ppm）</strong></p>
+      <input type="range" id="sliderCO2" min="350" max="500" value="421" style="width:100%">
+      <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--dim)">
+        <span>350</span><span id="co2Value">421</span><span>500</span>
+      </div>
+      <hr style="border:none;border-top:1px solid var(--border);margin:10px 0">
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+        <input type="checkbox" id="checkDemo" style="accent-color:var(--accent)">
+        <span style="font-size:12px">使用模拟数据（离线模式）</span>
+      </label>
+    </div>
+    <div class="modal-actions">
+      <button class="modal-btn secondary" id="modalCancel">关闭</button>
+      <button class="modal-btn primary" id="modalSave">应用</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+// Tone.js 检查
+// ═══════════════════════════════════════════════════════════
+if (typeof Tone === 'undefined') {
+  document.getElementById('centerCity').textContent = '⚠ 加载失败';
+  document.getElementById('centerDesc').textContent = 'Tone.js 音频引擎无法加载，请检查网络';
+  throw new Error('Tone.js not loaded');
+}
+
+// ═══════════════════════════════════════════════════════════
+// 工具函数
+// ═══════════════════════════════════════════════════════════
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const lerp = (a, b, t) => a + (b - a) * clamp(t, 0, 1);
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// ═══════════════════════════════════════════════════════════
+// 配置
+// ═══════════════════════════════════════════════════════════
+const CONFIG = {
+  updateInterval: 120,
+  demoCO2: 421,
+  cities: [
+    { id:'svalbard',  name:'斯瓦尔巴',   lat:78.2,  lon:15.6,   zone:'arctic' },
+    { id:'reykjavik', name:'雷克雅未克', lat:64.1,  lon:-21.9,  zone:'subarctic' },
+    { id:'moscow',    name:'莫斯科',     lat:55.7,  lon:37.6,   zone:'continental' },
+    { id:'london',    name:'伦敦',       lat:51.5,  lon:-0.1,   zone:'maritime' },
+    { id:'tokyo',     name:'东京',       lat:35.7,  lon:139.7,  zone:'subtropical' },
+    { id:'dubai',     name:'迪拜',       lat:25.2,  lon:55.3,   zone:'desert' },
+    { id:'singapore', name:'新加坡',     lat:1.35,  lon:103.8,  zone:'tropical' },
+    { id:'sydney',    name:'悉尼',       lat:-33.9, lon:151.2,  zone:'southern' },
+    { id:'rio',       name:'里约',       lat:-22.9, lon:-43.2,  zone:'tropical' },
+    { id:'honolulu',  name:'檀香山',     lat:21.3,  lon:-157.8, zone:'pacific' },
+  ],
+  demoProfiles: {
+    arctic:       { temp:-12, pressure:1010, humidity:65, wind:14, rain:0.3, clouds:70, storm:false, thunder:0 },
+    subarctic:    { temp:2,   pressure:1005, humidity:75, wind:10, rain:1.2, clouds:60, storm:false, thunder:5 },
+    continental:  { temp:5,   pressure:1020, humidity:60, wind:6,  rain:0.8, clouds:50, storm:false, thunder:8 },
+    maritime:     { temp:12,  pressure:1015, humidity:80, wind:8,  rain:2.0, clouds:70, storm:false, thunder:12 },
+    subtropical:  { temp:18,  pressure:1018, humidity:55, wind:5,  rain:0.5, clouds:35, storm:false, thunder:15 },
+    desert:       { temp:35,  pressure:1008, humidity:20, wind:12, rain:0,   clouds:10, storm:false, thunder:2 },
+    tropical:     { temp:30,  pressure:1005, humidity:85, wind:8,  rain:5.0, clouds:80, storm:true,  thunder:40 },
+    southern:     { temp:22,  pressure:1012, humidity:60, wind:7,  rain:1.0, clouds:40, storm:false, thunder:10 },
+    pacific:      { temp:26,  pressure:1014, humidity:70, wind:9,  rain:0.8, clouds:45, storm:false, thunder:5 },
+  },
+};
+
+// ═══════════════════════════════════════════════════════════
+// 全局状态
+// ═══════════════════════════════════════════════════════════
+const STATE = {
+  playing: false,
+  weather: null,
+  mapping: null,
+};
+
+// ═══════════════════════════════════════════════════════════
+// 映射系统 — 气候数据 → 音乐参数
+// ═══════════════════════════════════════════════════════════
+class MappingSystem {
+  map(weather) {
+    const m = {};
+    m.co2         = this._mapCO2(weather);
+    m.pressure    = this._mapPressure(weather);
+    m.temperature = this._mapTemperature(weather);
+    m.wind        = this._mapWind(weather);
+    m.humidity    = this._mapHumidity(weather);
+    m.rain        = this._mapRain(weather);
+    m.clouds      = this._mapClouds(weather);
+    m.storm       = this._mapStorm(weather);
+    m.thunder     = this._mapThunder(weather);
+    return m;
+  }
+
+  _mapCO2(w) {
+    const co2 = w.co2 ?? 421;
+    const t = clamp((co2 - 350) / 150, 0, 1);
+    return {
+      value: co2, normalized: t,
+      droneVolume: lerp(0.05, 0.25, t),
+      noiseLevel: lerp(0, 0.08, t),
+      label: t < 0.3 ? '低频呼吸' : t < 0.6 ? '缓慢增长' : '窒息感',
+    };
+  }
+
+  _mapPressure(w) {
+    const p = w.pressure ?? 1013;
+    const dropRate = w.pressureDropRate ?? 0;
+    const t = clamp((p - 960) / 80, 0, 1); // 960-1040 range
+    const stability = t;
+    let chordNotes, label;
+
+    if (p > 1025) {
+      chordNotes = ['C3','E3','G3','C4']; // Major — huge calm
+      label = '高压·巨大而平静';
+    } else if (p > 1010) {
+      chordNotes = ['C3','E3','G3']; // Major triad — stable
+      label = '稳定·大三和弦';
+    } else if (p > 1000) {
+      chordNotes = ['C3','Eb3','G3']; // Minor — uneasy
+      label = '低压·小调不安';
+    } else if (p > 990) {
+      chordNotes = ['C3','Db3','G3','B3']; // Suspended cluster
+      label = '低气压·调性崩塌';
+    } else {
+      chordNotes = ['C3','C#3','D3','F#3','G#3','B3']; // Atonal
+      label = '极端低压·无调性';
+    }
+
+    return {
+      value: p, normalized: t, stability,
+      chordNotes, label,
+      attackTime: lerp(3, 0.5, 1 - stability),
+      releaseTime: lerp(4, 1, 1 - stability),
+      dropRate,
+    };
+  }
+
+  _mapTemperature(w) {
+    const temp = w.temp ?? 20;
+    const t = clamp((temp + 40) / 80, 0, 1);
+    let filterFreq, label;
+    if (temp < -20)      { filterFreq = 600;   label = '极寒·低频空洞'; }
+    else if (temp < -5)  { filterFreq = 1200;  label = '寒冷·稀薄'; }
+    else if (temp < 15)  { filterFreq = 3000;  label = '温和·中频丰富'; }
+    else if (temp < 30)  { filterFreq = 6000;  label = '炎热·高频膨胀'; }
+    else if (temp < 40)  { filterFreq = 10000; label = '极端高温·失真'; }
+    else                 { filterFreq = 14000; label = '极限·弦乐攀升'; }
+    const eternalRise = temp > 38 ? clamp((temp - 38) / 10, 0, 1) : 0;
+    return { value: temp, normalized: t, filterFreq, eternalRise, label };
+  }
+
+  _mapWind(w) {
+    const wind = w.wind ?? 0;
+    const gust = w.gust ?? wind * 1.3;
+    const t = clamp(wind / 40, 0, 1);
+    let density, label;
+    if (wind < 3)       { density = 0.05; label = '微风·长间隔'; }
+    else if (wind < 10) { density = 0.25; label = '中风·重复脉冲'; }
+    else if (wind < 20) { density = 0.55; label = '强风·快速重复'; }
+    else if (wind < 30) { density = 0.8;  label = '狂风·节奏失控'; }
+    else                { density = 0.95; label = '暴风·切分混乱'; }
+    const syncopation = gust > wind * 1.5 ? 0.4 : 0.1;
+    const bpm = lerp(40, 160, t);
+    return { value: wind, normalized: t, density, syncopation, bpm, label };
+  }
+
+  _mapHumidity(w) {
+    const h = w.humidity ?? 50;
+    const t = h / 100;
+    let reverbWet, label;
+    if (h < 30)      { reverbWet = 0.05; label = '干燥·近距直白'; }
+    else if (h < 60) { reverbWet = 0.2;  label = '舒适·自然空间'; }
+    else if (h < 80) { reverbWet = 0.45; label = '潮湿·混响增加'; }
+    else if (h < 95) { reverbWet = 0.65; label = '高湿·声音模糊'; }
+    else             { reverbWet = 0.85; label = '暴雨前·空间漂浮'; }
+    return { value: h, normalized: t, reverbWet, label };
+  }
+
+  _mapRain(w) {
+    const rain = w.rain ?? 0;
+    const t = clamp(rain / 20, 0, 1);
+    let percussionType, velocity, label;
+    if (rain < 0.5)      { percussionType = 'drizzle'; velocity = 0.2; label = '毛毛雨·高频点状'; }
+    else if (rain < 2)   { percussionType = 'light';   velocity = 0.35; label = '小雨·木质打击'; }
+    else if (rain < 5)   { percussionType = 'moderate'; velocity = 0.5; label = '中雨·连续颗粒'; }
+    else if (rain < 15)  { percussionType = 'heavy';   velocity = 0.7; label = '暴雨·密集鼓群'; }
+    else                  { percussionType = 'extreme'; velocity = 0.9; label = '冰雹·金属敲击'; }
+    const density = t;
+    return { value: rain, normalized: t, density, percussionType, velocity, label };
+  }
+
+  _mapClouds(w) {
+    const c = w.clouds ?? 30;
+    const t = c / 100;
+    let highShelfGain, label;
+    if (c < 20)      { highShelfGain = 2;  label = '晴天·明亮'; }
+    else if (c < 50) { highShelfGain = 0;  label = '多云·高频减少'; }
+    else if (c < 80) { highShelfGain = -6; label = '厚云·模糊'; }
+    else             { highShelfGain = -12; label = '风暴云·低频压迫'; }
+    return { value: c, normalized: t, highShelfGain, label };
+  }
+
+  _mapStorm(w) {
+    const active = w.storm ?? false;
+    const intensity = w.stormIntensity ?? 0;
+    const t = intensity;
+    return {
+      value: active ? 1 : 0, normalized: t, active,
+      melodicDrive: t,
+      selfReplication: intensity > 0.5,
+      label: !active ? '无气旋' : intensity < 0.4 ? '弱气旋·旋律初现' : intensity < 0.7 ? '气旋·旋律扩张' : '强气旋·黑洞效应',
+    };
+  }
+
+  _mapThunder(w) {
+    const th = w.thunder ?? 0;
+    const t = clamp(th / 100, 0, 1);
+    let burstType, label;
+    if (th < 10)      { burstType = 'none';      label = '无雷暴'; }
+    else if (th < 30) { burstType = 'distant';    label = '远雷·低频滚动'; }
+    else if (th < 50) { burstType = 'lightning';  label = '闪电·金属瞬态'; }
+    else if (th < 70) { burstType = 'cluster';    label = '雷暴群·铜管集群'; }
+    else              { burstType = 'supercell';  label = '超级单体·全频冲击'; }
+    return { value: th, normalized: t, burstType, intensity: t, probability: t, label };
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// 合成引擎 — Tone.js
+// ═══════════════════════════════════════════════════════════
+class SynthesisEngine {
+  constructor() {
+    this.initialized = false;
+    this.fftSize = 512;
+    this.currentChord = [];
+    this.chordActive = false;
+    this.rhythmLoop = null;
+    this.rainLoop = null;
+    this.melodyLoop = null;
+    this.thunderLoop = null;
+    this._riseTimer = null;
+  }
+
+  async init() {
+    if (this.initialized) return;
+    await Tone.start();
+    console.log('🎹 AudioContext:', Tone.context.state);
+
+    // ─── Master Signal Chain ───
+    this.masterGain = new Tone.Gain(0.8).toDestination();
+    this.limiter = new Tone.Limiter(-1).connect(this.masterGain);
+    this.compressor = new Tone.Compressor(-18, 4).connect(this.limiter);
+
+    // ─── Global Effects ───
+    this.tempFilter = new Tone.Filter(8000, 'lowpass', -12).connect(this.compressor);
+    this.cloudEQ = new Tone.EQ3({ low: 0, mid: 0, high: 0 }).connect(this.tempFilter);
+    this.humidReverb = new Tone.Reverb({ decay: 3, wet: 0.2 });
+    await this.humidReverb.generate();
+    this.humidReverb.connect(this.cloudEQ);
+    this.spatialDelay = new Tone.FeedbackDelay('8n', 0.15);
+    this.spatialDelay.wet.value = 0.08;
+    this.spatialDelay.connect(this.cloudEQ);
+
+    // ─── Analysis ───
+    this.waveAnalyser = new Tone.Analyser('waveform', this.fftSize);
+    this.fftAnalyser = new Tone.Analyser('fft', this.fftSize / 2);
+    this.masterGain.connect(this.waveAnalyser);
+    this.masterGain.connect(this.fftAnalyser);
+
+    // ═══ LAYER 1: CO₂ Drone ═══
+    this.drone1 = new Tone.Synth({
+      oscillator: { type: 'sine' },
+      envelope: { attack: 6, decay: 2, sustain: 0.9, release: 8 },
+    }).connect(this.humidReverb);
+    this.drone1.volume.value = -14;
+
+    this.drone2 = new Tone.Synth({
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 7, decay: 3, sustain: 0.7, release: 10 },
+    }).connect(this.humidReverb);
+    this.drone2.volume.value = -18;
+
+    // CO₂ noise
+    this.co2Noise = new Tone.Noise('brown');
+    this.co2NoiseGain = new Tone.Gain(0);
+    this.co2NoiseFilter = new Tone.Filter(200, 'lowpass');
+    this.co2Noise.connect(this.co2NoiseFilter);
+    this.co2NoiseFilter.connect(this.co2NoiseGain);
+    this.co2NoiseGain.connect(this.humidReverb);
+
+    // ═══ LAYER 2: Pressure Harmony ═══
+    this.harmonySynth = new Tone.PolySynth(Tone.Synth, {
+      oscillator: { type: 'sine' },
+      envelope: { attack: 2, decay: 1, sustain: 0.7, release: 3 },
+    }).connect(this.humidReverb);
+    this.harmonySynth.volume.value = -10;
+    this.harmonySynth.maxPolyphony = 8;
+
+    // ═══ LAYER 3: Wind Rhythm ═══
+    this.rhythmSynth = new Tone.MembraneSynth({
+      pitchDecay: 0.04, octaves: 4,
+      envelope: { attack: 0.001, decay: 0.3, sustain: 0, release: 0.2 },
+    }).connect(this.humidReverb);
+    this.rhythmSynth.volume.value = -14;
+
+    this.rhythmNoise = new Tone.NoiseSynth({
+      noise: { type: 'pink' },
+      envelope: { attack: 0.001, decay: 0.05, sustain: 0, release: 0.03 },
+    }).connect(this.humidReverb);
+    this.rhythmNoise.volume.value = -18;
+
+    // ═══ LAYER 6: Rain Percussion ═══
+    this.rainMetal = new Tone.MetalSynth({
+      frequency: 400,
+      envelope: { attack: 0.001, decay: 0.06, release: 0.01 },
+      harmonicity: 5.1, modulationIndex: 16, resonance: 4000, octaves: 1,
+    }).connect(this.humidReverb);
+    this.rainMetal.volume.value = -16;
+
+    this.rainWood = new Tone.MembraneSynth({
+      pitchDecay: 0.01, octaves: 2,
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.001, decay: 0.06, sustain: 0, release: 0.02 },
+    }).connect(this.humidReverb);
+    this.rainWood.volume.value = -18;
+
+    // ═══ LAYER 8: Storm Melody ═══
+    this.melodySynth = new Tone.MonoSynth({
+      oscillator: { type: 'fatsawtooth' },
+      filter: { type: 'lowpass', Q: 2, frequency: 2000 },
+      envelope: { attack: 0.3, decay: 0.2, sustain: 0.5, release: 1 },
+      filterEnvelope: { attack: 0.2, decay: 0.1, sustain: 0.3, release: 0.8, baseFrequency: 200, octaves: 3 },
+    }).connect(this.humidReverb);
+    this.melodySynth.volume.value = -12;
+
+    // ═══ LAYER 9: Thunder ═══
+    this.thunderNoise = new Tone.NoiseSynth({
+      noise: { type: 'white' },
+      envelope: { attack: 0.01, decay: 0.5, sustain: 0, release: 1 },
+    }).connect(this.humidReverb);
+    this.thunderNoise.volume.value = -10;
+
+    this.thunderBrass = new Tone.MetalSynth({
+      frequency: 80,
+      envelope: { attack: 0.005, decay: 0.4, release: 0.2 },
+      harmonicity: 2, modulationIndex: 8, resonance: 150, octaves: 3,
+    }).connect(this.humidReverb);
+    this.thunderBrass.volume.value = -12;
+
+    // Transport
+    Tone.getTransport().bpm.value = 60;
+    this.initialized = true;
+    console.log('🎹 Synthesis Engine ready');
+  }
+
+  async applyMapping(m) {
+    if (!this.initialized) return;
+    const ramp = 2;
+
+    // ─── CO₂ Drone ───
+    const co2 = m.co2;
+    this.drone1.volume.rampTo(lerp(-18, -8, co2.normalized), ramp);
+    this.drone2.volume.rampTo(lerp(-22, -10, co2.normalized), ramp);
+    const df = 32 + co2.normalized * 17;
+    this.drone1.frequency.rampTo(df, ramp);
+    this.drone2.frequency.rampTo(df * 1.5, ramp);
+    this.co2NoiseGain.gain.rampTo(lerp(0, 0.06, co2.normalized), ramp);
+
+    // ─── Pressure Harmony ───
+    const pres = m.pressure;
+    if (JSON.stringify(pres.chordNotes) !== JSON.stringify(this.currentChord)) {
+      this.currentChord = [...pres.chordNotes];
+      if (this.chordActive) this.harmonySynth.releaseAll(Tone.now());
+      this.harmonySynth.set({
+        envelope: { attack: pres.attackTime, decay: 1, sustain: 0.6, release: pres.releaseTime }
+      });
+      const delay = this.chordActive ? 0.4 : 0.1;
+      setTimeout(() => {
+        if (STATE.playing && this.initialized) {
+          this.harmonySynth.triggerAttack(pres.chordNotes, Tone.now(), lerp(0.15, 0.35, pres.stability));
+          this.chordActive = true;
+        }
+      }, delay * 1000);
+    }
+    this.harmonySynth.volume.rampTo(lerp(-16, -6, pres.stability), ramp);
+
+    // ─── Temperature → Filter ───
+    const temp = m.temperature;
+    this.tempFilter.frequency.rampTo(temp.filterFreq, ramp);
+    this.tempFilter.Q.value = lerp(0.5, 3, temp.normalized);
+    clearInterval(this._riseTimer);
+    if (temp.eternalRise > 0) {
+      let rf = temp.filterFreq;
+      this._riseTimer = setInterval(() => {
+        if (!STATE.playing) return;
+        rf = Math.min(rf * 1.003, 14000);
+        this.tempFilter.frequency.rampTo(rf, 0.5);
+        this.drone1.frequency.rampTo(this.drone1.frequency.value * 1.001, 0.5);
+      }, 400);
+    }
+
+    // ─── Humidity → Reverb ───
+    this.humidReverb.wet.rampTo(m.humidity.reverbWet, ramp);
+    this.spatialDelay.wet.rampTo(lerp(0.02, 0.2, m.humidity.normalized), ramp);
+
+    // ─── Clouds → EQ ───
+    this.cloudEQ.high.value = m.clouds.highShelfGain;
+
+    // ─── Wind → Rhythm ───
+    this._setupRhythm(m.wind);
+
+    // ─── Rain → Percussion ───
+    this._setupRain(m.rain);
+
+    // ─── Storm → Melody ───
+    this._setupStorm(m.storm);
+
+    // ─── Thunder ───
+    this._setupThunder(m.thunder);
+  }
+
+  _setupRhythm(wind) {
+    if (this.rhythmLoop) { this.rhythmLoop.stop(); this.rhythmLoop.dispose(); this.rhythmLoop = null; }
+    if (wind.density < 0.03) return;
+    Tone.getTransport().bpm.rampTo(wind.bpm, 1);
+    const subs = 16;
+    const pat = [];
+    for (let i = 0; i < subs; i++) {
+      pat.push(Math.random() + wind.syncopation * (Math.random() - 0.5) > (1 - wind.density) ? 1 : 0);
+    }
+    let step = 0;
+    this.rhythmLoop = new Tone.Loop((time) => {
+      if (!STATE.playing) return;
+      if (pat[step % subs]) {
+        const vel = lerp(0.15, 0.65, wind.density);
+        if (step % 2 === 0) this.rhythmSynth.triggerAttackRelease('C1', '16n', time, vel);
+        else if (wind.density > 0.3) this.rhythmNoise.triggerAttackRelease('32n', time, vel * 0.4);
+      }
+      step++;
+    }, '16n');
+    this.rhythmLoop.start(0);
+  }
+
+  _setupRain(rain) {
+    if (this.rainLoop) { this.rainLoop.stop(); this.rainLoop.dispose(); this.rainLoop = null; }
+    if (rain.density < 0.02) return;
+    const intervals = { drizzle:'8n', light:'4n', moderate:'8n', heavy:'16n', extreme:'16n' };
+    let rs = 0;
+    this.rainLoop = new Tone.Loop((time) => {
+      if (!STATE.playing) return;
+      if (Math.random() > rain.density) return;
+      const vel = rain.velocity * (0.5 + Math.random() * 0.5);
+      switch (rain.percussionType) {
+        case 'drizzle': this.rainMetal.triggerAttackRelease('128n', time, vel * 0.3); break;
+        case 'light': this.rainWood.triggerAttackRelease('C3', '64n', time, vel * 0.4); break;
+        case 'moderate':
+          if (rs % 3 === 0) this.rainMetal.triggerAttackRelease('64n', time, vel * 0.5);
+          else this.rainWood.triggerAttackRelease('E3', '32n', time, vel * 0.4);
+          break;
+        case 'heavy':
+          this.rainWood.triggerAttackRelease('C2', '16n', time, vel * 0.7);
+          if (rs % 2 === 0) this.rainMetal.triggerAttackRelease('32n', time, vel * 0.5);
+          break;
+        case 'extreme':
+          this.rainMetal.triggerAttackRelease('16n', time, vel * 0.8);
+          this.rainWood.triggerAttackRelease('C1', '8n', time, vel * 0.6);
+          break;
+      }
+      rs++;
+    }, intervals[rain.percussionType] || '8n');
+    this.rainLoop.start(0);
+  }
+
+  _setupStorm(storm) {
+    if (this.melodyLoop) { this.melodyLoop.stop(); this.melodyLoop.dispose(); this.melodyLoop = null; }
+    if (!storm.active) {
+      try { this.melodySynth.triggerRelease(); } catch(e) {}
+      return;
+    }
+    const baseNotes = ['C3','D3','Eb3','F3','G3','Ab3','Bb3','C4'];
+    const stormNotes = storm.normalized > 0.6
+      ? ['C3','C#3','D3','D#3','E3','F3','F#3','G3','G#3','A3','B3','C4']
+      : baseNotes;
+    const interval = storm.melodicDrive < 0.3 ? '2n' : storm.melodicDrive < 0.6 ? '4n' : '8n';
+    this.melodyLoop = new Tone.Loop((time) => {
+      if (!STATE.playing) return;
+      const note = stormNotes[Math.floor(Math.random() * stormNotes.length)];
+      const vel = lerp(0.2, 0.65, storm.melodicDrive);
+      this.melodySynth.triggerAttackRelease(note, '8n', time, vel);
+      if (storm.selfReplication && Math.random() > 0.5) {
+        const echo = stormNotes[Math.floor(Math.random() * stormNotes.length)];
+        setTimeout(() => {
+          if (STATE.playing && this.initialized)
+            this.melodySynth.triggerAttackRelease(echo, '16n', Tone.now(), vel * 0.4);
+        }, 120);
+      }
+    }, interval);
+    this.melodyLoop.start(0);
+  }
+
+  _setupThunder(thunder) {
+    if (this.thunderLoop) { this.thunderLoop.stop(); this.thunderLoop.dispose(); this.thunderLoop = null; }
+    if (thunder.probability < 0.01 || thunder.burstType === 'none') return;
+    this.thunderLoop = new Tone.Loop((time) => {
+      if (!STATE.playing) return;
+      if (Math.random() > thunder.probability) return;
+      const vel = thunder.intensity;
+      switch (thunder.burstType) {
+        case 'distant': this.thunderNoise.triggerAttackRelease('2n', time, vel * 0.3); break;
+        case 'lightning': this.thunderBrass.triggerAttackRelease('16n', time, vel * 0.5); break;
+        case 'cluster':
+          this.thunderNoise.triggerAttackRelease('8n', time, vel * 0.6);
+          setTimeout(() => { if (STATE.playing && this.initialized) this.thunderBrass.triggerAttackRelease('8n', Tone.now(), vel * 0.4); }, 150);
+          break;
+        case 'supercell':
+          this.thunderNoise.triggerAttackRelease('4n', time, vel * 0.8);
+          this.thunderBrass.triggerAttackRelease('8n', time, vel * 0.7);
+          break;
+      }
+    }, '1n');
+    this.thunderLoop.start(0);
+  }
+
+  start() {
+    if (!this.initialized) return;
+    this.drone1.triggerAttack('C1', Tone.now(), 0.2);
+    this.drone2.triggerAttack('G1', Tone.now(), 0.12);
+    this.co2Noise.start();
+    Tone.getTransport().start();
+    console.log('🎹 Engine started');
+  }
+
+  stop() {
+    if (!this.initialized) return;
+    Tone.getTransport().stop();
+    Tone.getTransport().cancel();
+    try { this.drone1.triggerRelease(); } catch(e) {}
+    try { this.drone2.triggerRelease(); } catch(e) {}
+    try { this.co2Noise.stop(); } catch(e) {}
+    try { this.harmonySynth.releaseAll(); } catch(e) {}
+    try { this.melodySynth.triggerRelease(); } catch(e) {}
+    this.chordActive = false;
+    this.currentChord = [];
+    [this.rhythmLoop, this.rainLoop, this.melodyLoop, this.thunderLoop].forEach(l => {
+      if (l) { try { l.stop(); l.dispose(); } catch(e) {} }
+    });
+    this.rhythmLoop = this.rainLoop = this.melodyLoop = this.thunderLoop = null;
+    clearInterval(this._riseTimer);
+  }
+
+  setVolume(v) { if (this.masterGain) this.masterGain.gain.rampTo(v, 0.3); }
+
+  getWaveformData() {
+    if (!this.waveAnalyser) return new Float32Array(this.fftSize);
+    try { return this.waveAnalyser.getValue(); } catch(e) { return new Float32Array(this.fftSize); }
+  }
+  getFFTData() {
+    if (!this.fftAnalyser) return new Float32Array(this.fftSize / 2);
+    try { return this.fftAnalyser.getValue(); } catch(e) { return new Float32Array(this.fftSize / 2); }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// 数据模块 — Open-Meteo（免费/无需Key）+ Demo 降级
+// ═══════════════════════════════════════════════════════════
+class DataModule {
+  constructor() {
+    this.useLiveData = true;
+    this.cache = {};
+    this.lastFetch = 0;
+  }
+
+  async fetchWeather(city) {
+    const now = Date.now();
+    const key = city.id;
+    // Cache: don't re-fetch within 55 seconds
+    if (this.cache[key] && now - this.lastFetch < 55000) {
+      return this.cache[key];
+    }
+
+    if (this.useLiveData) {
+      try {
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}` +
+          `&current=temperature_2m,relative_humidity_2m,pressure_msl,surface_pressure,wind_speed_10m,wind_gusts_10m,cloud_cover,precipitation,rain,weather_code` +
+          `&wind_speed_unit=ms&timezone=auto`;
+        const resp = await fetch(url, { signal: AbortSignal.timeout(8000) });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        const weather = this._parseOpenMeteo(data);
+        this.cache[key] = weather;
+        this.lastFetch = now;
+        return weather;
+      } catch (e) {
+        console.warn('Open-Meteo failed:', e.message);
+        showToast('📡 实时数据不可用，使用模拟数据');
+        this.useLiveData = false;
+        setTimeout(() => { this.useLiveData = true; }, 60000);
+        return this.simulateWeather(city);
+      }
+    }
+    return this.simulateWeather(city);
+  }
+
+  _parseOpenMeteo(data) {
+    const c = data.current || {};
+    const temp = c.temperature_2m ?? 20;
+    const pressure = c.pressure_msl ?? 1013;
+    const humidity = c.relative_humidity_2m ?? 50;
+    const wind = c.wind_speed_10m ?? 0;
+    const gust = c.wind_gusts_10m ?? wind * 1.3;
+    const clouds = c.cloud_cover ?? 30;
+    const rain = c.rain ?? 0;
+    const precip = c.precipitation ?? 0;
+    const wc = c.weather_code ?? 0;
+
+    const w = {
+      temp, pressure, humidity, wind, gust, clouds,
+      rain: Math.max(rain, precip),
+      thunder: 0, storm: false, stormIntensity: 0,
+      co2: CONFIG.demoCO2, pressureDropRate: 0,
+      source: 'Open-Meteo 实时',
+    };
+
+    // WMO codes → extreme weather
+    if (wc >= 95) { w.thunder = 70; w.storm = true; w.stormIntensity = wc >= 97 ? 0.9 : 0.6; }
+    else if (wc === 96) { w.thunder = 50; w.storm = true; w.stormIntensity = 0.5; }
+    else if (wc >= 61 && wc <= 65) { w.rain = Math.max(w.rain, 3 + (wc - 61) * 4); }
+    else if (wc >= 51 && wc <= 55) { w.rain = Math.max(w.rain, 1); }
+    else if (wc >= 45 && wc <= 48) { w.humidity = Math.max(w.humidity, 90); w.clouds = Math.max(w.clouds, 80); }
+    else if (wc >= 71) { w.rain = Math.max(w.rain, 1); }
+
+    if (pressure < 1000) w.pressureDropRate = clamp((1005 - pressure) / 5, 0, 5);
+
+    return w;
+  }
+
+  simulateWeather(city) {
+    const profile = CONFIG.demoProfiles[city.zone];
+    if (!profile) return { temp:20, pressure:1013, humidity:50, wind:5, rain:0, clouds:30, storm:false, thunder:0, co2:421, pressureDropRate:0, source:'模拟数据' };
+
+    const t = Date.now() / 60000;
+    const n = Math.sin(t * 0.1 + city.lat) * 0.3 + Math.sin(t * 0.23 + city.lon) * 0.2;
+
+    const w = {
+      temp: profile.temp + n * 5,
+      pressure: profile.pressure + n * 8,
+      humidity: clamp(profile.humidity + n * 10, 5, 100),
+      wind: Math.max(0, profile.wind + n * 4 + Math.sin(t * 0.3) * 3),
+      gust: Math.max(0, profile.wind * 1.5 + n * 6),
+      rain: Math.max(0, profile.rain + n * 3),
+      clouds: clamp(profile.clouds + n * 15, 0, 100),
+      storm: profile.storm,
+      stormIntensity: profile.storm ? 0.5 + Math.sin(t * 0.1) * 0.3 : 0,
+      thunder: Math.max(0, profile.thunder + n * 10),
+      co2: CONFIG.demoCO2 + Math.sin(t * 0.01) * 2,
+      pressureDropRate: 0,
+      source: '模拟数据',
+    };
+    if (Math.sin(t * 0.03 + city.lat * 0.1) > 0.8) {
+      w.pressure -= 15;
+      w.pressureDropRate = 3;
+    }
+    return w;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// 可视化 — Canvas
+// ═══════════════════════════════════════════════════════════
+class Visualizer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.particles = [];
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    for (let i = 0; i < 80; i++) {
+      this.particles.push({
+        angle: Math.random() * Math.PI * 2,
+        radius: 80 + Math.random() * 200,
+        speed: 0.001 + Math.random() * 0.003,
+        size: 1 + Math.random() * 2,
+        alpha: 0.2 + Math.random() * 0.5,
+      });
+    }
+  }
+
+  resize() {
+    this.w = this.canvas.width = window.innerWidth;
+    this.h = this.canvas.height = window.innerHeight;
+    this.cx = this.w / 2;
+    this.cy = this.h / 2;
+  }
+
+  draw(engine, mapping) {
+    const ctx = this.ctx;
+    const w = this.w, h = this.h, cx = this.cx, cy = this.cy;
+
+    // Clear with fade trail
+    ctx.fillStyle = 'rgba(6,11,20,0.15)';
+    ctx.fillRect(0, 0, w, h);
+
+    const wave = engine ? engine.getWaveformData() : null;
+    const fft = engine ? engine.getFFTData() : null;
+    const stability = mapping?.pressure?.stability ?? 0.5;
+    const windNorm = mapping?.wind?.normalized ?? 0.1;
+
+    // Central ring — color based on pressure stability
+    const ringR = Math.min(w, h) * 0.15;
+    const ringHue = lerp(0, 170, stability); // Red=chaos, Cyan=stable
+    ctx.beginPath();
+    ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+    ctx.strokeStyle = `hsla(${ringHue}, 80%, 50%, 0.3)`;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Pulsing inner ring
+    const pulse = ringR + Math.sin(Date.now() * 0.002) * 10;
+    ctx.beginPath();
+    ctx.arc(cx, cy, pulse, 0, Math.PI * 2);
+    ctx.strokeStyle = `hsla(${ringHue}, 70%, 40%, 0.15)`;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // FFT spectrum ring
+    if (fft && fft.length) {
+      const fftR = ringR + 40;
+      ctx.beginPath();
+      for (let i = 0; i < fft.length; i++) {
+        const angle = (i / fft.length) * Math.PI * 2 - Math.PI / 2;
+        const amp = Math.abs(fft[i]) / 255;
+        const r = fftR + amp * 80;
+        const x = cx + Math.cos(angle) * r;
+        const y = cy + Math.sin(angle) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = `hsla(${ringHue}, 60%, 40%, 0.2)`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Waveform inner ring
+    if (wave && wave.length) {
+      const waveR = ringR - 20;
+      ctx.beginPath();
+      for (let i = 0; i < wave.length; i++) {
+        const angle = (i / wave.length) * Math.PI * 2 - Math.PI / 2;
+        const amp = wave[i] * 30;
+        const r = waveR + amp;
+        const x = cx + Math.cos(angle) * r;
+        const y = cy + Math.sin(angle) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.strokeStyle = `hsla(${ringHue}, 80%, 55%, 0.25)`;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+
+    // Orbital rings for each mapping layer
+    if (mapping) {
+      const layers = ['co2','pressure','temperature','wind','humidity','rain','clouds','storm','thunder'];
+      layers.forEach((key, i) => {
+        const layer = mapping[key];
+        if (!layer) return;
+        const orbitR = ringR + 60 + i * 22;
+        const norm = layer.normalized ?? 0;
+        ctx.beginPath();
+        ctx.arc(cx, cy, orbitR, 0, Math.PI * 2);
+        ctx.strokeStyle = `hsla(${ringHue + i * 15}, 50%, 35%, ${0.05 + norm * 0.15})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Orbiting dot
+        const dotAngle = Date.now() * 0.001 * (0.3 + i * 0.1) + i;
+        const dx = cx + Math.cos(dotAngle) * orbitR;
+        const dy = cy + Math.sin(dotAngle) * orbitR;
+        ctx.beginPath();
+        ctx.arc(dx, dy, 2 + norm * 4, 0, Math.PI * 2);
+        ctx.fillStyle = `hsla(${ringHue + i * 15}, 70%, 55%, ${0.3 + norm * 0.5})`;
+        ctx.fill();
+      });
+    }
+
+    // Particles — speed based on wind
+    const pSpeed = 0.5 + windNorm * 3;
+    this.particles.forEach(p => {
+      p.angle += p.speed * pSpeed;
+      const x = cx + Math.cos(p.angle) * p.radius;
+      const y = cy + Math.sin(p.angle) * p.radius;
+      ctx.beginPath();
+      ctx.arc(x, y, p.size, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(0,200,160,${p.alpha * 0.3})`;
+      ctx.fill();
+    });
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// 应用主控
+// ═══════════════════════════════════════════════════════════
+class App {
+  constructor() {
+    this.engine = new SynthesisEngine();
+    this.data = new DataModule();
+    this.mapper = new MappingSystem();
+    this.viz = new Visualizer(document.getElementById('canvas'));
+    this.playing = false;
+    this.currentCity = CONFIG.cities[5]; // Dubai default
+    this.updateTimer = null;
+  }
+
+  init() {
+    this._buildCityBar();
+    this._buildMappingPanel();
+    this._bindEvents();
+    this._selectCity(this.currentCity);
+    this._animate();
+  }
+
+  _buildCityBar() {
+    const bar = document.getElementById('cityBar');
+    bar.innerHTML = CONFIG.cities.map(c =>
+      `<div class="city-chip" data-city="${c.id}">${c.name}<span class="temp" id="temp_${c.id}">--°</span></div>`
+    ).join('');
+  }
+
+  _buildMappingPanel() {
+    const items = document.getElementById('mapItems');
+    const layers = [
+      { key:'co2', icon:'🧬', name:'CO₂' },
+      { key:'pressure', icon:'🔵', name:'气压' },
+      { key:'temperature', icon:'🌡', name:'温度' },
+      { key:'wind', icon:'💨', name:'风速' },
+      { key:'humidity', icon:'💧', name:'湿度' },
+      { key:'rain', icon:'🌧', name:'降水' },
+      { key:'clouds', icon:'☁️', name:'云层' },
+      { key:'storm', icon:'🌀', name:'气旋' },
+      { key:'thunder', icon:'⚡', name:'雷暴' },
+    ];
+    items.innerHTML = layers.map(l =>
+      `<div class="map-item" id="map_${l.key}">
+        <div class="map-label"><span>${l.icon} ${l.name}</span><span id="mapVal_${l.key}">--</span></div>
+        <div class="map-bar"><div class="map-bar-fill" id="mapBar_${l.key}" style="width:0%"></div></div>
+        <div class="map-result" id="mapRes_${l.key}">--</div>
+      </div>`
+    ).join('');
+  }
+
+  _bindEvents() {
+    // Play button
+    document.getElementById('btnPlay').addEventListener('click', () => this.togglePlay());
+
+    // Spacebar
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && e.target === document.body) {
+        e.preventDefault();
+        this.togglePlay();
+      }
+    });
+
+    // City selection
+    document.getElementById('cityBar').addEventListener('click', (e) => {
+      const chip = e.target.closest('.city-chip');
+      if (!chip) return;
+      const city = CONFIG.cities.find(c => c.id === chip.dataset.city);
+      if (city) this._selectCity(city);
+    });
+
+    // Volume
+    document.getElementById('volumeSlider').addEventListener('input', (e) => {
+      this.engine.setVolume(e.target.value / 100);
+    });
+
+    // Settings modal
+    document.getElementById('btnSettings').addEventListener('click', () => {
+      document.getElementById('modalOverlay').classList.add('show');
+    });
+    document.getElementById('modalCancel').addEventListener('click', () => {
+      document.getElementById('modalOverlay').classList.remove('show');
+    });
+    document.getElementById('modalSave').addEventListener('click', () => {
+      CONFIG.updateInterval = parseInt(document.getElementById('selectInterval').value) || 120;
+      CONFIG.demoCO2 = parseInt(document.getElementById('sliderCO2').value) || 421;
+      const useDemo = document.getElementById('checkDemo').checked;
+      this.data.useLiveData = !useDemo;
+      this.data.cache = {};
+      document.getElementById('modalOverlay').classList.remove('show');
+      showToast(useDemo ? '已切换到模拟数据' : '📡 使用 Open-Meteo 实时数据');
+      this._fetchAndUpdate();
+    });
+    document.getElementById('sliderCO2').addEventListener('input', (e) => {
+      document.getElementById('co2Value').textContent = e.target.value;
+    });
+  }
+
+  async togglePlay() {
+    const btn = document.getElementById('btnPlay');
+    if (this.playing) {
+      this.pause();
+      btn.textContent = '▶';
+      btn.classList.remove('active');
+    } else {
+      try {
+        await this.play();
+        btn.textContent = '⏸';
+        btn.classList.add('active');
+      } catch (err) {
+        console.error('Play failed:', err);
+        showToast('⚠ 播放失败: ' + err.message);
+      }
+    }
+  }
+
+  async play() {
+    await this.engine.init();
+    this.engine.start();
+    this.playing = true;
+    STATE.playing = true;
+
+    if (STATE.mapping) {
+      await this.engine.applyMapping(STATE.mapping);
+    } else {
+      await this._fetchAndUpdate();
+    }
+
+    this._startAutoUpdate();
+    showToast('🌍 地球开始演奏...');
+  }
+
+  pause() {
+    this.engine.stop();
+    this.playing = false;
+    STATE.playing = false;
+    clearInterval(this.updateTimer);
+    document.getElementById('statusDot').classList.remove('active');
+    document.getElementById('statusLabel').textContent = 'PAUSED';
+  }
+
+  _selectCity(city) {
+    this.currentCity = city;
+    document.querySelectorAll('.city-chip').forEach(el => {
+      el.classList.toggle('active', el.dataset.city === city.id);
+    });
+    if (this.playing) this._fetchAndUpdate();
+  }
+
+  async _fetchAndUpdate() {
+    if (!this.currentCity) return;
+    try {
+      const weather = await this.data.fetchWeather(this.currentCity);
+      const mapping = this.mapper.map(weather);
+      STATE.weather = weather;
+      STATE.mapping = mapping;
+      if (this.playing) await this.engine.applyMapping(mapping);
+      this._updateDisplay(weather, mapping);
+    } catch (e) {
+      console.error('Update failed:', e);
+    }
+  }
+
+  _startAutoUpdate() {
+    clearInterval(this.updateTimer);
+    this.updateTimer = setInterval(() => this._fetchAndUpdate(), (CONFIG.updateInterval || 120) * 1000);
+  }
+
+  _updateDisplay(weather, mapping) {
+    if (!weather || !mapping || !mapping.pressure) return;
+
+    document.getElementById('centerCity').textContent = this.currentCity.name;
+    const temp = weather.temp ?? 0;
+    const pres = weather.pressure ?? 1013;
+    const wind = weather.wind ?? 0;
+    document.getElementById('centerWeather').textContent =
+      `${temp.toFixed(1)}°C · ${pres.toFixed(0)} hPa · ${wind.toFixed(1)} m/s`;
+
+    const source = weather.source || '';
+    document.getElementById('centerDesc').textContent =
+      STATE.playing ? `♪ ${mapping.pressure.label} · ${source}` : 'PRESS PLAY TO LISTEN';
+
+    // Status
+    const dot = document.getElementById('statusDot');
+    const label = document.getElementById('statusLabel');
+    if (this.playing) {
+      dot.classList.add('active');
+      label.textContent = this.data.useLiveData ? 'LIVE ●' : 'DEMO ●';
+    }
+
+    // City temps
+    CONFIG.cities.forEach(city => {
+      const el = document.getElementById(`temp_${city.id}`);
+      if (!el) return;
+      if (city.id === this.currentCity.id) {
+        el.textContent = `${temp.toFixed(0)}°`;
+      } else {
+        const profile = CONFIG.demoProfiles[city.zone];
+        if (profile) el.textContent = `${(profile.temp + Math.random() * 4 - 2).toFixed(0)}°`;
+      }
+    });
+
+    // Mapping panel
+    const layers = {
+      co2:         { val: (weather.co2 ?? 421).toFixed(0) + 'ppm', norm: mapping.co2.normalized, res: mapping.co2.label },
+      pressure:    { val: pres.toFixed(0) + 'hPa', norm: mapping.pressure.normalized, res: mapping.pressure.label },
+      temperature: { val: temp.toFixed(1) + '°C', norm: mapping.temperature.normalized, res: mapping.temperature.label },
+      wind:        { val: wind.toFixed(1) + 'm/s', norm: mapping.wind.normalized, res: mapping.wind.label },
+      humidity:    { val: (weather.humidity ?? 50).toFixed(0) + '%', norm: mapping.humidity.normalized, res: mapping.humidity.label },
+      rain:        { val: (weather.rain ?? 0).toFixed(1) + 'mm', norm: mapping.rain.normalized, res: mapping.rain.label },
+      clouds:      { val: (weather.clouds ?? 30).toFixed(0) + '%', norm: mapping.clouds.normalized, res: mapping.clouds.label },
+      storm:       { val: mapping.storm.active ? '活跃' : '无', norm: mapping.storm.normalized, res: mapping.storm.label },
+      thunder:     { val: (weather.thunder ?? 0).toFixed(0) + '%', norm: mapping.thunder.normalized, res: mapping.thunder.label },
+    };
+
+    Object.entries(layers).forEach(([key, info]) => {
+      const valEl = document.getElementById(`mapVal_${key}`);
+      const barEl = document.getElementById(`mapBar_${key}`);
+      const resEl = document.getElementById(`mapRes_${key}`);
+      if (valEl) valEl.textContent = info.val;
+      if (barEl) barEl.style.width = `${(info.norm * 100).toFixed(0)}%`;
+      if (resEl) resEl.textContent = info.res;
+    });
+  }
+
+  _animate() {
+    requestAnimationFrame(() => this._animate());
+    this.viz.draw(this.playing ? this.engine : null, STATE.mapping);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// 启动
+// ═══════════════════════════════════════════════════════════
+const app = new App();
+app.init();
+</script>
+</body>
+</html>
