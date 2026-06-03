@@ -33,6 +33,15 @@ canvas{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0}
 .center-city{font-size:28px;font-weight:700;letter-spacing:2px;color:var(--accent)}
 .center-weather{font-size:13px;color:var(--dim);margin:6px 0;font-family:'Space Mono',monospace}
 .center-desc{font-size:11px;color:var(--dim);opacity:0.7}
+.intro-text{
+  text-align:center;pointer-events:none;margin-bottom:28px;
+  animation:introFadeIn 1.5s ease-out both;
+}
+.intro-zh{font-size:22px;font-weight:300;letter-spacing:6px;color:var(--text);margin-bottom:10px}
+.intro-en{font-size:13px;font-weight:400;color:var(--dim);font-family:'Space Mono',monospace;line-height:1.7}
+.intro-en .title-line{color:var(--text);font-weight:700;font-size:15px;letter-spacing:1px}
+.intro-credit{font-size:10px;font-style:italic;color:var(--dim);opacity:0.55;margin-top:8px;font-family:'Space Mono',monospace}
+@keyframes introFadeIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
 
 /* ─── Play Button ─── */
 .btn-play{
@@ -146,8 +155,16 @@ canvas{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0}
 <div id="ui">
   <div class="center-info">
     <div class="center-city" id="centerCity">Earth Voice</div>
-    <div class="center-weather" id="centerWeather">地球之声 · 气候声化</div>
-    <div class="center-desc" id="centerDesc">PRESS PLAY TO LISTEN</div>
+    <div class="intro-text" id="introText">
+      <div class="intro-zh">听见气候，听见地球。</div>
+      <div class="intro-en">
+        <span class="title-line">Listen to the Climate</span><br>
+        Real-time Earth data transformed into sound.
+      </div>
+      <div class="intro-credit">Powered by Open-Meteo climate and weather data.</div>
+    </div>
+    <div class="center-weather" id="centerWeather" style="display:none">地球之声 · 气候声化</div>
+    <div class="center-desc" id="centerDesc" style="display:none">PRESS PLAY TO LISTEN</div>
   </div>
   <button class="btn-play" id="btnPlay">▶</button>
   <div class="city-bar" id="cityBar"></div>
@@ -183,7 +200,7 @@ canvas{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0}
       <p><strong>🧪 CO₂ 浓度（ppm）</strong></p>
       <input type="range" id="sliderCO2" min="350" max="500" value="421" style="width:100%">
       <div style="display:flex;justify-content:space-between;font-size:10px;color:var(--dim)">
-        <span>350</span><span id="co2Value">421</span><span>500</span>
+        <span>350</span><span id="co2Value" style="color:var(--accent);font-weight:700;font-size:11px">421</span><span>500</span>
       </div>
       <hr style="border:none;border-top:1px solid var(--border);margin:10px 0">
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
@@ -1110,6 +1127,12 @@ class App {
     this.engine.start();
     this.playing = true;
     STATE.playing = true;
+
+    // Fade out intro, show weather info
+    const intro = document.getElementById('introText');
+    if (intro) { intro.style.transition = 'opacity 0.8s'; intro.style.opacity = '0'; setTimeout(() => intro.style.display = 'none', 800); }
+    document.getElementById('centerWeather').style.display = '';
+    document.getElementById('centerDesc').style.display = '';
 
     if (STATE.mapping) {
       await this.engine.applyMapping(STATE.mapping);
