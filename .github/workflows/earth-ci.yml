@@ -1,0 +1,28 @@
+name: Earth Voice mobile listening regression
+on:
+  pull_request:
+    paths:
+      - index.html
+      - tests/**
+      - .github/workflows/earth-ci.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: curl -fL --retry 3 https://cdnjs.cloudflare.com/ajax/libs/tone/14.7.77/Tone.js -o /tmp/Tone.js
+      - run: python tests/test_earth.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: earth-responsive-screenshots
+          path: earth-screenshots/

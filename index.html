@@ -147,6 +147,59 @@ canvas{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0}
 @media(max-width:480px){
   .mapping-panel{display:none}
 }
+
+/* Mobile listening keeps the generative artwork visible behind usable controls. */
+:root{--dim:#a2b3c9}
+body{height:100dvh}
+#ui{inset:0 0 76px;padding:24px 18px;overflow-y:auto;overscroll-behavior-y:contain;justify-content:center}
+.center-info{max-width:100%}
+.intro-text{max-width:100%}
+.btn-play{flex-shrink:0}
+.btn-play:disabled{opacity:.55;cursor:wait}
+.city-chip{color:inherit;min-height:40px;font:inherit;font-size:13px}
+.city-chip .temp{font-size:11px}
+.status-bar{z-index:10;min-height:56px;bottom:max(12px,env(safe-area-inset-bottom));gap:10px;padding:5px 12px}
+#statusLabel{white-space:nowrap;font-size:12px}
+.volume-slider{width:88px;min-width:44px;height:7px;cursor:pointer}
+.volume-slider::-webkit-slider-thumb{width:18px;height:18px}
+.volume-slider::-moz-range-thumb{width:18px;height:18px;background:var(--accent);border:0;border-radius:50%}
+.btn-icon{min-width:44px;min-height:44px;font-size:19px;color:var(--text);display:inline-flex;align-items:center;justify-content:center}
+.btn-mapping{font-size:13px;white-space:nowrap}
+.mapping-panel{z-index:5}
+.mapping-panel.mapping-closed{display:none}
+.modal{max-height:calc(100dvh - 40px);overflow-y:auto;overscroll-behavior:contain}
+.modal-btn,.modal select{min-height:44px}
+.toast{max-width:90vw;text-align:center;line-height:1.55}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+@media(max-width:1000px){
+ #ui{pointer-events:auto}
+ .mapping-panel{display:none;position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));top:auto;transform:none;width:auto;max-height:60dvh;overflow-y:auto;padding:16px;background:var(--bg2);font-size:13px;border-radius:14px}
+ .mapping-panel.mapping-open{display:block}
+ .map-item{margin-bottom:13px}
+ .map-label span:last-child{font-size:12px}
+ .map-result{font-size:11px}
+ .map-bar{height:5px}
+ .city-bar{max-width:620px}
+}
+@media(max-width:600px){
+ #ui{inset:0 0 calc(82px + env(safe-area-inset-bottom));justify-content:flex-start;padding:clamp(20px,7vh,54px) 14px 20px}
+ .center-city{font-size:clamp(22px,6vw,28px)}
+ .center-info{margin-bottom:14px}
+ .intro-zh{font-size:19px;letter-spacing:2px}
+ .intro-text{margin-bottom:12px}
+ .intro-en{font-size:12px;line-height:1.55}
+ .intro-credit{font-size:11px}
+ .btn-play{width:76px;height:76px;margin-bottom:20px}
+ .city-bar{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px}
+ .city-chip{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:44px;padding:8px 11px;text-align:left;white-space:normal;line-height:1.35}
+ .status-bar{width:calc(100% - 24px);justify-content:space-between;gap:8px;padding:5px 10px}
+ .volume-slider{width:clamp(44px,20vw,86px)}
+ .status-dot{flex-shrink:0}
+ .status-bar .btn-icon{flex-shrink:0}
+}
+@media(max-height:650px) and (min-width:601px){#ui{justify-content:flex-start;padding-top:20px}}
+@media(prefers-reduced-motion:reduce){.intro-text{animation:none}.btn-play,.city-chip,.toast{transition:none}}
+
 </style>
 </head>
 <body>
@@ -166,26 +219,27 @@ canvas{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0}
     <div class="center-weather" id="centerWeather" style="display:none">地球之声 · 气候声化</div>
     <div class="center-desc" id="centerDesc" style="display:none">PRESS PLAY TO LISTEN</div>
   </div>
-  <button class="btn-play" id="btnPlay">▶</button>
+  <button class="btn-play" id="btnPlay" type="button" aria-label="开始播放" aria-pressed="false">▶</button>
   <div class="city-bar" id="cityBar"></div>
 </div>
 
-<div class="mapping-panel" id="mappingPanel">
+<section class="mapping-panel" id="mappingPanel" aria-label="气候数据与声音映射">
   <div class="panel-title">映射 · Mapping</div>
   <div id="mapItems"></div>
-</div>
+</section>
 
 <div class="status-bar">
   <span class="status-dot" id="statusDot"></span>
-  <span id="statusLabel" style="color:var(--dim)">IDLE</span>
-  <input type="range" class="volume-slider" id="volumeSlider" min="0" max="100" value="70">
-  <button class="btn-icon" id="btnSettings" title="设置">⚙</button>
+  <span id="statusLabel" style="color:var(--dim)">待播放</span>
+  <input type="range" class="volume-slider" id="volumeSlider" min="0" max="100" value="70" aria-label="音量">
+  <button class="btn-icon btn-mapping" id="btnMapping" type="button" aria-controls="mappingPanel" aria-expanded="false">映射</button>
+  <button class="btn-icon" id="btnSettings" type="button" title="设置" aria-label="设置">⚙</button>
 </div>
 
 <!-- Settings Modal -->
 <div class="modal-overlay" id="modalOverlay">
-  <div class="modal">
-    <h2>⚙ 设置 · Settings</h2>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsHeading">
+    <h2 id="settingsHeading">设置 · Settings</h2>
     <div style="padding:8px 0;font-size:13px;line-height:1.8;">
       <p><strong>📡 数据来源：Open-Meteo（免费开源）</strong></p>
       <p style="color:var(--dim);font-size:11px;">无需 API Key，默认使用全球实时气象数据</p>
@@ -223,7 +277,9 @@ canvas{position:fixed;top:0;left:0;width:100%;height:100%;z-index:0}
 // ═══════════════════════════════════════════════════════════
 if (typeof Tone === 'undefined') {
   document.getElementById('centerCity').textContent = '⚠ 加载失败';
-  document.getElementById('centerDesc').textContent = 'Tone.js 音频引擎无法加载，请检查网络';
+  document.getElementById('centerDesc').textContent = '音频引擎无法加载，请检查网络后刷新';
+  document.getElementById('centerDesc').style.display = '';
+  document.getElementById('btnPlay').disabled = true;
   throw new Error('Tone.js not loaded');
 }
 
@@ -1031,7 +1087,7 @@ class App {
   _buildCityBar() {
     const bar = document.getElementById('cityBar');
     bar.innerHTML = CONFIG.cities.map(c =>
-      `<div class="city-chip" data-city="${c.id}">${c.name}<span class="temp" id="temp_${c.id}">--°</span></div>`
+      `<button type="button" class="city-chip" data-city="${c.id}" aria-pressed="false">${c.name}<span class="temp" id="temp_${c.id}">--</span></button>`
     ).join('');
   }
 
@@ -1060,6 +1116,13 @@ class App {
   _bindEvents() {
     // Play button
     document.getElementById('btnPlay').addEventListener('click', () => this.togglePlay());
+    const mappingBtn = document.getElementById('btnMapping');
+    const panel = document.getElementById('mappingPanel');
+    const narrow = matchMedia('(max-width: 1000px)');
+    function syncMapping() { const open = narrow.matches ? panel.classList.contains('mapping-open') : !panel.classList.contains('mapping-closed'); mappingBtn.setAttribute('aria-expanded', String(open)); panel.setAttribute('aria-hidden',String(!open)); }
+    mappingBtn.addEventListener('click', () => { if(narrow.matches) panel.classList.toggle('mapping-open'); else panel.classList.toggle('mapping-closed'); syncMapping(); });
+    narrow.addEventListener('change', ()=>{panel.classList.remove('mapping-open','mapping-closed');syncMapping()});
+    syncMapping();
 
     // Spacebar
     document.addEventListener('keydown', (e) => {
@@ -1085,9 +1148,11 @@ class App {
     // Settings modal
     document.getElementById('btnSettings').addEventListener('click', () => {
       document.getElementById('modalOverlay').classList.add('show');
+      document.getElementById('modalCancel').focus();
     });
     document.getElementById('modalCancel').addEventListener('click', () => {
       document.getElementById('modalOverlay').classList.remove('show');
+      document.getElementById('btnSettings').focus();
     });
     document.getElementById('modalSave').addEventListener('click', () => {
       CONFIG.updateInterval = parseInt(document.getElementById('selectInterval').value) || 120;
@@ -1098,6 +1163,7 @@ class App {
       document.getElementById('modalOverlay').classList.remove('show');
       showToast(useDemo ? '已切换到模拟数据' : '📡 使用 Open-Meteo 实时数据');
       this._fetchAndUpdate();
+      if(this.playing) this._startAutoUpdate();
     });
     document.getElementById('sliderCO2').addEventListener('input', (e) => {
       document.getElementById('co2Value').textContent = e.target.value;
@@ -1110,15 +1176,18 @@ class App {
       this.pause();
       btn.textContent = '▶';
       btn.classList.remove('active');
+      btn.setAttribute('aria-pressed','false');btn.setAttribute('aria-label','开始播放');
     } else {
+      btn.disabled=true;
       try {
         await this.play();
         btn.textContent = '⏸';
         btn.classList.add('active');
+        btn.setAttribute('aria-pressed','true');btn.setAttribute('aria-label','暂停播放');
       } catch (err) {
         console.error('Play failed:', err);
         showToast('⚠ 播放失败: ' + err.message);
-      }
+      } finally { btn.disabled=false; }
     }
   }
 
@@ -1134,11 +1203,8 @@ class App {
     document.getElementById('centerWeather').style.display = '';
     document.getElementById('centerDesc').style.display = '';
 
-    if (STATE.mapping) {
-      await this.engine.applyMapping(STATE.mapping);
-    } else {
-      await this._fetchAndUpdate();
-    }
+    // Always associate the sound and displayed weather with the selected city.
+    await this._fetchAndUpdate();
 
     this._startAutoUpdate();
     showToast('🌍 地球开始演奏...');
@@ -1150,21 +1216,24 @@ class App {
     STATE.playing = false;
     clearInterval(this.updateTimer);
     document.getElementById('statusDot').classList.remove('active');
-    document.getElementById('statusLabel').textContent = 'PAUSED';
+    document.getElementById('statusLabel').textContent = '已暂停';
   }
 
   _selectCity(city) {
     this.currentCity = city;
     document.querySelectorAll('.city-chip').forEach(el => {
       el.classList.toggle('active', el.dataset.city === city.id);
+      el.setAttribute('aria-pressed',String(el.dataset.city===city.id));
     });
     if (this.playing) this._fetchAndUpdate();
   }
 
   async _fetchAndUpdate() {
     if (!this.currentCity) return;
+    const city = this.currentCity;
     try {
-      const weather = await this.data.fetchWeather(this.currentCity);
+      const weather = await this.data.fetchWeather(city);
+      if(this.currentCity.id !== city.id) return;
       const mapping = this.mapper.map(weather);
       STATE.weather = weather;
       STATE.mapping = mapping;
@@ -1199,7 +1268,7 @@ class App {
     const label = document.getElementById('statusLabel');
     if (this.playing) {
       dot.classList.add('active');
-      label.textContent = this.data.useLiveData ? 'LIVE ●' : 'DEMO ●';
+      label.textContent = source.includes('模拟') ? '模拟数据' : source.includes('Open-Meteo') ? '实时数据' : '数据源待确认';
     }
 
     // City temps
@@ -1209,8 +1278,8 @@ class App {
       if (city.id === this.currentCity.id) {
         el.textContent = `${temp.toFixed(0)}°`;
       } else {
-        const profile = CONFIG.demoProfiles[city.zone];
-        if (profile) el.textContent = `${(profile.temp + Math.random() * 4 - 2).toFixed(0)}°`;
+        // Do not display generated temperatures as if they were measured live.
+        el.textContent = '--';
       }
     });
 
