@@ -27,6 +27,12 @@ with sync_playwright() as pw:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert page.locator("#btnPlay").is_visible()
         if width in (1440,390):page.screenshot(path=str(out/f"home-{width}.png"))
+        page.locator("#volumeSlider").fill("0")
+        assert page.evaluate("app.engine.volume===0")
+        page.reload(wait_until="domcontentloaded")
+        page.locator(".city-chip").first.wait_for()
+        assert page.locator("#volumeSlider").input_value()=="0"
+        assert page.evaluate("app.engine.volume===0")
         page.locator('.city-chip[data-city="tokyo"]').click()
         assert page.locator('.city-chip[data-city="tokyo"]').get_attribute("aria-pressed")=="true"
         page.locator("#btnSettings").click()
@@ -39,6 +45,10 @@ with sync_playwright() as pw:
         page.wait_for_function("document.getElementById('btnPlay').getAttribute('aria-pressed')==='true'",timeout=20000)
         page.wait_for_function("document.getElementById('statusLabel').textContent==='模拟数据'",timeout=15000)
         assert page.locator("#centerCity").inner_text()=="东京"
+        assert page.evaluate("app.engine.masterGain.gain.value===0")
+        page.locator("#volumeSlider").fill("28")
+        page.wait_for_function("Math.abs(app.engine.masterGain.gain.value-0.28)<0.02",timeout=5000)
+        assert page.locator("#volumeSlider").get_attribute("aria-valuetext")=="28%"
         assert page.locator("#temp_london").inner_text()=="--"
         if width<1001:
             page.locator("#btnMapping").click()
