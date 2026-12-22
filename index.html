@@ -494,6 +494,7 @@ class MappingSystem {
 class SynthesisEngine {
   constructor() {
     this.initialized = false;
+    this.volume = 0.7;
     this.fftSize = 512;
     this.currentChord = [];
     this.chordActive = false;
@@ -510,7 +511,7 @@ class SynthesisEngine {
     console.log('🎹 AudioContext:', Tone.context.state);
 
     // ─── Master Signal Chain ───
-    this.masterGain = new Tone.Gain(0.8).toDestination();
+    this.masterGain = new Tone.Gain(this.volume).toDestination();
     this.limiter = new Tone.Limiter(-1).connect(this.masterGain);
     this.compressor = new Tone.Compressor(-18, 4).connect(this.limiter);
 
@@ -811,7 +812,7 @@ class SynthesisEngine {
     clearInterval(this._riseTimer);
   }
 
-  setVolume(v) { if (this.masterGain) this.masterGain.gain.rampTo(v, 0.3); }
+  setVolume(v) { this.volume = Number.isFinite(v) ? clamp(v,0,1) : 0.7; if (this.masterGain) this.masterGain.gain.rampTo(this.volume, 0.3); }
 
   getWaveformData() {
     if (!this.waveAnalyser) return new Float32Array(this.fftSize);
@@ -1141,9 +1142,19 @@ class App {
     });
 
     // Volume
-    document.getElementById('volumeSlider').addEventListener('input', (e) => {
-      this.engine.setVolume(e.target.value / 100);
-    });
+    const volumeSlider = document.getElementById('volumeSlider');
+    let savedVolume = null;
+    try { savedVolume = localStorage.getItem('earth-voice-volume'); } catch {}
+    if(savedVolume !== null && Number.isFinite(Number(savedVolume))) volumeSlider.value = clamp(Number(savedVolume),0,100);
+    const applyVolume = () => {
+      const percent = Number(volumeSlider.value);
+      this.engine.setVolume(percent/100);
+      volumeSlider.setAttribute('aria-valuetext',percent+'%');
+      volumeSlider.title = '音量 '+percent+'%';
+      try { localStorage.setItem('earth-voice-volume',String(percent)); } catch {}
+    };
+    volumeSlider.addEventListener('input',applyVolume);
+    applyVolume();
 
     // Settings modal
     document.getElementById('btnSettings').addEventListener('click', () => {
@@ -1172,6 +1183,7 @@ class App {
 
   async togglePlay() {
     const btn = document.getElementById('btnPlay');
+    if (btn.disabled) return;
     if (this.playing) {
       this.pause();
       btn.textContent = '▶';
